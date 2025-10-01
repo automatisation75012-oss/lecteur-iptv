@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Lecteur IPTV Final</title>
+  <style>
+    body {
+      margin:0;
+      font-family:sans-serif;
+      background:#111;
+      color:#eee;
+    }
+    header {
+      background:#222;
+      padding:10px;
+      text-align:center;
+      font-size:18px;
+      font-weight:bold;
+    }
+    #players {
+      position:sticky;
+      top:0;
+      z-index:1000;
+      background:#000;
+      padding:10px;
+    }
+    video {
+      width:100%;
+      max-height:40vh;
+      background:#000;
+    }
+    #importProgress {
+      margin-top:6px;
+      text-align:center;
+      font-size:15px;
+      font-weight:bold;
+      color:#00ffff;
+    }
+    #channelFrame {
+      max-height:70vh;
+      overflow-y:auto;
+      margin-top:10px;
+      border:1px solid #30363d;
+      border-radius:8px;
+      padding:8px;
+    }
+    #channels {
+      display:grid;
+      grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+      gap:10px;
+    }
+    .channel {
+      background:#1e1e1e;
+      padding:6px;
+      border:1px solid #444;
+      border-radius:6px;
+      cursor:pointer;
+    }
+    .channel:hover { background:#333; }
+    .channel.fav { background:#333300 !important; }
+    .top-row {
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+    }
+    .star {
+      cursor:pointer;
+      font-size:18px;
+      margin-left:8px;
+    }
+    @media(max-width:768px){
+      #channelFrame{max-height:60vh;}
+      body{font-size:14px;}
+    }
+  </style>
+</head>
+<body>
+  <header>📺 Lecteur IPTV Final</header>
+
+  <div id="players">
+    <video id="player1" controls autoplay>
+      <source id="source1" src="" type="application/x-mpegURL">
+      Votre navigateur ne supporte pas la vidéo.
+    </video>
+    <video id="player2" controls style="display:none;">
+      <source id="source2" src="" type="application/x-mpegURL">
+    </video>
+    <div id="importProgress">Aucune chaîne chargée</div>
+  </div>
+
+  <!-- Contrôles -->
+  <div style="padding:10px;background:#181818;display:flex;flex-wrap:wrap;gap:10px;">
+    <input type="file" id="fileInput" accept=".m3u" style="color:#fff;">
+    <select id="playlistSelector">
+      <option value="">-- Sélectionner une playlist --</option>
+      <option value="https://tvradiozap.eu/index.php/t/9/d/tvzeu.m3u">TV Europe</option>
+      <option value="https://tvradiozap.eu/index.php/t/9/d/tvworld.m3u">TV Monde</option>
+      <option value="https://tvradiozap.eu/index.php/t/9/d/tvsport.m3u">TV Sport</option>
+    </select>
+    <button onclick="loadPlaylist()">Charger Playlist</button>
+    <input type="text" placeholder="🔍 Rechercher..." oninput="filterChannels(this.value)" id="searchBox">
+  </div>
+
+  <div id="channelFrame">
+    <div id="channels"></div>
+  </div>
+
+  <!-- Sections VOD / Séries / Guide TV -->
+  <section style="padding:10px;">
+    <h2>🎬 VOD</h2>
+    <p>Section VOD à venir...</p>
+    <h2>📺 Séries</h2>
+    <p>Section Séries à venir...</p>
+    <h2>📅 Guide TV (EPG)</h2>
+    <p>Section Guide TV à venir...</p>
+  </section>
+
+<script>
+  let allChannels=[];
+  let favorites=JSON.parse(localStorage.getItem("iptvFavs")||"[]");
+  let searchTerm="";
+
+  function parseM3UProgressive(text){
+    allChannels=[];
+    let lines=text.split(/\\r?\\n/);
+    let batchSize=1000;
+    let i=0;
+    function step(){
+      for(let j=0;j<batchSize && i<lines.length;j++,i++){
+        let line=lines[i];
+        if(line.startsWith("#EXTINF")){
+          let name=line.split(",").pop().trim();
+          let url=lines[i+1]||"";
+          if(url.startsWith("http")){
+            allChannels.push({name, url});
+          }
+        }
+      }
+      renderChannels();
+      document.getElementById("importProgress").textContent=`Chaînes chargées : ${allChannels.length} / ${lines.length}`;
+      if(i<lines.length){ setTimeout(step,50); }
+    }
+    step();
+  }
+
+  function renderChannels(){
+    let list=document.getElementById("channels");
+    list.innerHTML="";
+    let filtered=allChannels.filter(c=>c.name.toLowerCase().includes(searchTerm.toLowerCase()));
+    filtered.forEach(c=>{
+      let div=document.createElement("div");
+      div.className="channel";
+      if(favorites.includes(c.name)) div.classList.add("fav");
+      div.innerHTML=`
+        <div class="top-row">
+          <span>${c.name}</span>
+          <span class="star" onclick="toggleFav(event,'${c.name}')">${favorites.includes(c.name)?'⭐':'☆'}</span>
+        </div>
+      `;
+      div.onclick=()=>playChannel("player1","source1",c.url);
+      list.appendChild(div);
+    });
+  }
+
+  function playChannel(playerId,sourceId,url){
+    let player=document.getElementById(playerId);
+    let src=document.getElementById(sourceId);
+    src.src=url;
+    player.style.display="block";
+    player.load();
+    player.play();
+  }
+
+  function toggleFav(e,name){
+    e.stopPropagation();
+    if(favorites.includes(name)){
+      favorites=favorites.filter(f=>f!==name);
+    } else {
+      favorites.push(name);
+    }
+    localStorage.setItem("iptvFavs",JSON.stringify(favorites));
+    renderChannels();
+  }
+
+  function filterChannels(val){
+    searchTerm=val;
+    renderChannels();
+  }
+
+  // Playlist distante
+  async function loadPlaylist(){
+    const url=document.getElementById("playlistSelector").value;
+    if(!url) return;
+    try{
+      const res=await fetch("https://corsproxy.io/?"+encodeURIComponent(url));
+      const text=await res.text();
+      parseM3UProgressive(text);
+    }catch(e){ alert("Erreur de chargement playlist"); console.error(e); }
+  }
+
+  // Playlist locale
+  document.getElementById("fileInput").addEventListener("change",function(){
+    const file=this.files[0];
+    if(file){
+      const reader=new FileReader();
+      reader.onload=e=>parseM3UProgressive(e.target.result);
+      reader.readAsText(file);
+    }
+  });
+</script>
+</body>
+</html>
